@@ -120,7 +120,11 @@ the app, to confirm the display driver and touch. Worth repeating on an unfamili
   150 ms are ignored). `@@CMD:quick` turns it on over serial. For a faster whole flow, use the `cyd-fast` build.
 - Focus screen: "FOCUS" label, big gold countdown in **font 8** (75px digits, `LOAD_FONT8`), sage progress bar
   (x10 y173 299×10, 1px #C0C0C0 outline), **Back** (ends the session) and **Pause** (white text + "Resume" while paused).
-- Break screen: **no countdown**, just the bar. The quote is **auto-fitted** in a 296×140 box at (12,8), left-aligned and
+- Break screen: **no countdown**, just a **per-minute block bar** (design 2026-11-28, artboards "Break session: 5 min"
+  and "Break session: 15 min"): the 299×10 bar area at (10,173) is split into one block per minute (5 blocks with
+  5px gaps, 15 with 3px gaps), each with a 1px #C0C0C0 outline. A block fills sage only once its whole minute has
+  passed, so the first minute shows none filled. Filled blocks turn grey while paused. The focus bar stays smooth.
+  The log prints `[bar] N of M minute blocks filled` on each change. The quote is **auto-fitted** in a 296×140 box at (12,8), left-aligned and
   centred vertically, using the largest size that fits: font 4 (~26px, 28px lines) → FreeSans9pt (~18px, 22px) → font 2
   (~16px, 18px). Pages (with a "1/2" marker) only if even the smallest doesn't fit; current quotes all fit on one page.
   **A new quote every minute** of break time. Quotes get straight double quotes added if they don't start with one.

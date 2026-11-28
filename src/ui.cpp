@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "config.h"  // MINUTE_MS, for the per-minute break blocks
 
 // GFX free fonts used here (FreeSans9pt7b, FreeMono12pt7b, FreeMonoBold24pt7b) come in through
 // TFT_eSPI.h when LOAD_GFXFF is set; only the ones referenced end up in flash.
@@ -176,9 +177,31 @@ void drawSession(Mode mode, const Button& backBtn, const Button& pauseBtn) {
     display.setTextColor(GOLD, TFT_BLACK);
     display.drawString("FOCUS", 10, 8, 2);
   }
-  display.drawRect(BAR_X, BAR_Y, BAR_W, BAR_H, LIGHT);
+  // Focus: one continuous outlined bar. Break: per-minute blocks, drawn by drawCountdown().
+  if (mode == Mode::Focus) display.drawRect(BAR_X, BAR_Y, BAR_W, BAR_H, LIGHT);
   drawButton(backBtn);
   drawButton(pauseBtn);
+}
+
+// Break bar: one block per minute across the bar area, each with a 1px outline. A block fills only
+// once its whole minute has passed (design: 5 blocks with 5px gaps, 15 blocks with 3px gaps).
+static void drawMinuteBlocks(uint32_t remainingMs, uint32_t totalMs, bool paused) {
+  int blocks = max(1, (int)((totalMs + MINUTE_MS - 1) / MINUTE_MS));
+  int gap = blocks <= 5 ? 5 : 3;
+  int done = (totalMs - remainingMs) / MINUTE_MS;
+  static int loggedDone = -1;
+  if (done != loggedDone) {
+    loggedDone = done;
+    Serial.printf("[bar] %d of %d minute blocks filled\n", done, blocks);
+  }
+  // Spread the 299px evenly; block i spans [start(i), start(i+1) - gap)
+  auto start = [&](int i) { return BAR_X + (int32_t)i * (BAR_W + gap) / blocks; };
+  for (int i = 0; i < blocks; i++) {
+    int16_t x0 = start(i), w = start(i + 1) - gap - x0;
+    display.drawRect(x0, BAR_Y, w, BAR_H, LIGHT);
+    uint16_t inside = i < done ? (paused ? NEUTRAL : SAGE) : TFT_BLACK;
+    display.fillRect(x0 + 1, BAR_Y + 1, w - 2, BAR_H - 2, inside);
+  }
 }
 
 void drawCountdown(uint32_t remainingMs, uint32_t totalMs, Mode mode, bool paused) {
@@ -188,8 +211,10 @@ void drawCountdown(uint32_t remainingMs, uint32_t totalMs, Mode mode, bool pause
     display.setTextPadding(display.textWidth("88:88", 8));
     display.drawString(formatMMSS(remainingMs), W / 2, COUNTDOWN_Y, 8);
     display.setTextPadding(0);
+  } else {
+    return drawMinuteBlocks(remainingMs, totalMs, paused);
   }
-  // Bar fills with elapsed time (inside the 1px outline)
+  // Focus bar fills smoothly with elapsed time (inside the 1px outline)
   int16_t inner = BAR_W - 2;
   int16_t filled = totalMs ? (int32_t)inner * (totalMs - remainingMs) / totalMs : 0;
   display.fillRect(BAR_X + 1, BAR_Y + 1, filled, BAR_H - 2, paused ? NEUTRAL : SAGE);
