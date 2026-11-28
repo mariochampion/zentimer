@@ -1,5 +1,3 @@
-"This is a test" - mario
-
 “It is in moments like this that we stick to our mindful breathing and gently recognize our afflictions, whether anger, frustration, or fear. " - Thich Nhat Hanh
 
 " Suppose we are feeling worry or anxiety. We practice, ‘Breathing in, I know that anxiety is in me. Breathing out, I smile to my anxiety." - Thich Nhat Hanh
@@ -28,3 +26,5 @@
 
 “Waking up this morning, I smile. Twenty-four brand new hours are before me. I vow to live fully in each moment and to look at all beings with eyes of compassion.” ― Thich Nhat Hanh
 
+
+"This is a test" - mario
