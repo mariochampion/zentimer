@@ -38,7 +38,14 @@ void flash(Button b);  // brief white-text "pressed" feedback, then redraw as it
 // Menu: the FOCUS / BREAK labels (buttons are drawn by the caller)
 void drawMenuLabels();
 
-// Session screen: label, bar outline and buttons. Countdown/quote drawn separately.
+// Focus timer as golden-ratio blocks that fill gold in a clockwise spiral, ending on the centre
+// block, which shows the session length (design: "Focus blocks" row on the canvas).
+//   Perimeter15: 14 edge tiles + one big centre block = 15 (15 min, 1 min/block; also the 30 s test).
+//   Grid5: 5x5 = 25 blocks (25 min, 1 min/block).  Grid3: 3x3 = 9 blocks (45 min, 5 min/block).
+enum class FocusLayout { Perimeter15, Grid5, Grid3 };
+void setFocusLayout(FocusLayout layout, const String& centreLabel);  // call before drawSession()
+
+// Session screen: label, empty blocks (focus) and buttons. Progress drawn by drawCountdown().
 void drawSession(Mode mode, const Button& backBtn, const Button& pauseBtn);
 void drawCountdown(uint32_t remainingMs, uint32_t totalMs, Mode mode, bool paused);
 

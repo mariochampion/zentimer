@@ -11,9 +11,8 @@ TFT_eSPI display;
 constexpr int16_t W = 320;
 constexpr int16_t H = 240;
 
-// Progress bar, shared by focus and break screens
+// Break screen's per-minute bar area
 constexpr int16_t BAR_X = 10, BAR_Y = 173, BAR_W = 299, BAR_H = 10;
-constexpr int16_t COUNTDOWN_Y = 100;  // centre of the big focus countdown (font 8, 75px)
 
 // Quote box (break screen): left-aligned, centred vertically, auto-fitted
 constexpr int16_t QUOTE_X = 12, QUOTE_Y = 8, QUOTE_W = 296, QUOTE_H = 140;
@@ -96,13 +95,6 @@ const Font& fitQuote(const String& quote, std::vector<String>& lines) {
   }
   return QUOTE_FONTS[N_QUOTE_FONTS - 1];  // still too long: caller pages it
 }
-
-String formatMMSS(uint32_t ms) {
-  uint32_t s = (ms + 999) / 1000;  // round up so it shows 00:01 until the very end
-  char buf[8];
-  snprintf(buf, sizeof(buf), "%02lu:%02lu", (unsigned long)(s / 60), (unsigned long)(s % 60));
-  return String(buf);
-}
 }  // namespace
 
 namespace ui {
@@ -170,15 +162,75 @@ void drawMenuLabels() {
   display.drawString("BREAK", 10, 122, 2);
 }
 
+// --- Focus blocks (canvas "Focus blocks" row). Positions are absolute, from the build notes. ---
+namespace {
+// A block covers one tile, or several merged tiles (the big centre of the 15 min layout).
+struct Cell { uint8_t col, row, colSpan, rowSpan; };  // 0-based
+struct BlockLayout {
+  int16_t w, h, gap;            // tile size (golden ratio, ~1.618:1) and gap between tiles
+  const int16_t* xs;            // column x positions
+  const int16_t* ys;            // row y positions
+  const Cell* order;            // fill order: clockwise, ending on the centre
+  uint8_t n;
+  uint8_t labelFont;            // TFT font for the centre number
+};
+// 15 min: 5x4 tiles; the 14 around the edge are blocks 1-14, the inner 3x2 is one centre block
+const int16_t P15_X[] = {37, 87, 137, 187, 237}, P15_Y[] = {49, 82, 115, 148};
+const Cell P15_ORDER[] = {{0, 0, 1, 1}, {1, 0, 1, 1}, {2, 0, 1, 1}, {3, 0, 1, 1}, {4, 0, 1, 1},
+                          {4, 1, 1, 1}, {4, 2, 1, 1}, {4, 3, 1, 1}, {3, 3, 1, 1}, {2, 3, 1, 1},
+                          {1, 3, 1, 1}, {0, 3, 1, 1}, {0, 2, 1, 1}, {0, 1, 1, 1}, {1, 1, 3, 2}};
+const int16_t G5_X[] = {37, 87, 137, 187, 237}, G5_Y[] = {33, 66, 99, 132, 165};
+const Cell G5_ORDER[] = {{0, 0, 1, 1}, {1, 0, 1, 1}, {2, 0, 1, 1}, {3, 0, 1, 1}, {4, 0, 1, 1},
+                         {4, 1, 1, 1}, {4, 2, 1, 1}, {4, 3, 1, 1}, {4, 4, 1, 1}, {3, 4, 1, 1},
+                         {2, 4, 1, 1}, {1, 4, 1, 1}, {0, 4, 1, 1}, {0, 3, 1, 1}, {0, 2, 1, 1},
+                         {0, 1, 1, 1}, {1, 1, 1, 1}, {2, 1, 1, 1}, {3, 1, 1, 1}, {3, 2, 1, 1},
+                         {3, 3, 1, 1}, {2, 3, 1, 1}, {1, 3, 1, 1}, {1, 2, 1, 1}, {2, 2, 1, 1}};
+const int16_t G3_X[] = {33, 119, 205}, G3_Y[] = {33, 88, 143};
+const Cell G3_ORDER[] = {{0, 0, 1, 1}, {1, 0, 1, 1}, {2, 0, 1, 1}, {2, 1, 1, 1}, {2, 2, 1, 1},
+                         {1, 2, 1, 1}, {0, 2, 1, 1}, {0, 1, 1, 1}, {1, 1, 1, 1}};
+
+const BlockLayout LAYOUTS[] = {
+    {45, 28, 5, P15_X, P15_Y, P15_ORDER, 15, 4},  // Perimeter15 (centre block 145x61 at 87,82)
+    {45, 28, 5, G5_X, G5_Y, G5_ORDER, 25, 2},     // Grid5
+    {81, 50, 5, G3_X, G3_Y, G3_ORDER, 9, 4},      // Grid3
+};
+constexpr uint16_t CENTRE_GREY = 0x8410;  // #808080
+
+const BlockLayout* focusLayout = &LAYOUTS[0];
+String centreLabel = "15";
+int shownBlocks = 0;  // how many blocks are drawn filled right now
+
+void drawFocusBlock(uint8_t i, bool filled) {
+  const BlockLayout& L = *focusLayout;
+  const Cell& c = L.order[i];
+  int16_t x = L.xs[c.col], y = L.ys[c.row];
+  int16_t w = c.colSpan * L.w + (c.colSpan - 1) * L.gap;
+  int16_t h = c.rowSpan * L.h + (c.rowSpan - 1) * L.gap;
+  display.fillRoundRect(x, y, w, h, 3, filled ? ui::GOLD : TFT_BLACK);
+  if (!filled) display.drawRoundRect(x, y, w, h, 3, ui::LIGHT);
+  if (i == L.n - 1) {  // the centre block, last to fill, shows the session length
+    display.setTextDatum(MC_DATUM);
+    display.setTextColor(filled ? TFT_WHITE : CENTRE_GREY, filled ? ui::GOLD : TFT_BLACK);
+    display.drawString(centreLabel, x + w / 2, y + h / 2, L.labelFont);
+  }
+}
+}  // namespace
+
+void setFocusLayout(FocusLayout layout, const String& label) {
+  focusLayout = &LAYOUTS[(int)layout];
+  centreLabel = label;
+}
+
 void drawSession(Mode mode, const Button& backBtn, const Button& pauseBtn) {
   display.fillScreen(TFT_BLACK);
   if (mode == Mode::Focus) {
     display.setTextDatum(TL_DATUM);
     display.setTextColor(GOLD, TFT_BLACK);
     display.drawString("FOCUS", 10, 8, 2);
+    for (uint8_t i = 0; i < focusLayout->n; i++) drawFocusBlock(i, false);
+    shownBlocks = 0;
   }
-  // Focus: one continuous outlined bar. Break: per-minute blocks, drawn by drawCountdown().
-  if (mode == Mode::Focus) display.drawRect(BAR_X, BAR_Y, BAR_W, BAR_H, LIGHT);
+  // Break: per-minute bar blocks, drawn by drawCountdown().
   drawButton(backBtn);
   drawButton(pauseBtn);
 }
@@ -205,20 +257,22 @@ static void drawMinuteBlocks(uint32_t remainingMs, uint32_t totalMs, bool paused
 }
 
 void drawCountdown(uint32_t remainingMs, uint32_t totalMs, Mode mode, bool paused) {
-  if (mode == Mode::Focus) {
-    display.setTextColor(paused ? TEXT_DIM : GOLD, TFT_BLACK);
-    display.setTextDatum(MC_DATUM);
-    display.setTextPadding(display.textWidth("88:88", 8));
-    display.drawString(formatMMSS(remainingMs), W / 2, COUNTDOWN_Y, 8);
-    display.setTextPadding(0);
+  if (mode != Mode::Focus) return drawMinuteBlocks(remainingMs, totalMs, paused);
+
+  // Block k (0-based) fills once (k+1)/n of the session has fully elapsed. Pausing just freezes
+  // this. Only blocks that change are redrawn (a full redraw flickers).
+  uint8_t n = focusLayout->n;
+  uint64_t elapsed = totalMs - remainingMs;
+  int done = totalMs ? (int)(elapsed * n / totalMs) : 0;
+  if (done > n) done = n;
+  if (done == shownBlocks) return;
+  if (done < shownBlocks) {  // shouldn't happen mid-session; redraw all to be safe
+    for (uint8_t i = 0; i < n; i++) drawFocusBlock(i, i < done);
   } else {
-    return drawMinuteBlocks(remainingMs, totalMs, paused);
+    for (int i = shownBlocks; i < done; i++) drawFocusBlock(i, true);
   }
-  // Focus bar fills smoothly with elapsed time (inside the 1px outline)
-  int16_t inner = BAR_W - 2;
-  int16_t filled = totalMs ? (int32_t)inner * (totalMs - remainingMs) / totalMs : 0;
-  display.fillRect(BAR_X + 1, BAR_Y + 1, filled, BAR_H - 2, paused ? NEUTRAL : SAGE);
-  display.fillRect(BAR_X + 1 + filled, BAR_Y + 1, inner - filled, BAR_H - 2, TFT_BLACK);
+  shownBlocks = done;
+  Serial.printf("[blocks] %d of %u filled\n", done, (unsigned)n);
 }
 
 size_t quotePages(const String& quote) {

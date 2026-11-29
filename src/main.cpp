@@ -142,8 +142,8 @@ void layoutButtons() {
   }
   startBtn = ui::button(M, 200, 304, 32, "Start", ui::GOLD, ui::TEXT_DARK, 4);
   settingsBtn = ui::button(212, 2, 100, 24, "Settings", ui::NEUTRAL, TFT_WHITE, 2);
-  backBtn = ui::button(M, 192, w2, 32, "Back", ui::SAGE, ui::TEXT_DARK, 4);
-  pauseBtn = ui::button(int16_t(M * 2 + w2), 192, w2, 32, "Pause", ui::SAGE, ui::TEXT_DARK, 4);
+  backBtn = ui::button(M, 200, w2, 32, "Back", ui::SAGE, ui::TEXT_DARK, 4);
+  pauseBtn = ui::button(int16_t(M * 2 + w2), 200, w2, 32, "Pause", ui::SAGE, ui::TEXT_DARK, 4);
 }
 
 void loadChoices() {
@@ -539,6 +539,10 @@ uint32_t minutesMs(uint8_t minutes) { return (uint32_t)minutes * MINUTE_MS; }
 // Start on the menu: the chosen focus length, or 30 s in the secret test mode
 void startFocus() {
   bool quick = focusChoice == 0 && quickFocus;
+  // Block layout per length (canvas "Focus blocks" row): 15 min (and the 30 s test) = 14 edge tiles + big centre,
+  // 25 min = 5x5, 45 min = 3x3. Each block is length / blocks.
+  const ui::FocusLayout layouts[] = {ui::FocusLayout::Perimeter15, ui::FocusLayout::Grid5, ui::FocusLayout::Grid3};
+  ui::setFocusLayout(layouts[focusChoice], quick ? String("30s") : String(FOCUS_MINUTES[focusChoice]));
   startSession(Mode::Focus, quick ? QUICK_FOCUS_MS : minutesMs(FOCUS_MINUTES[focusChoice]));
 }
 
@@ -587,6 +591,9 @@ void finishSession() {
   Mode finished = timer.mode();
   Serial.printf("[timer] %s finished\n", finished == Mode::Focus ? "focus" : "break");
   if (finished == Mode::Focus) {
+    // Let the centre block fill (and its number turn white) before moving on
+    ui::drawCountdown(0, timer.totalMs(), Mode::Focus, false);
+    delay(800);
     showDone();
     sound::focusDone();
   } else {
@@ -720,6 +727,7 @@ void onTap(int16_t x, int16_t y) {
 //   @@CMD:update-url     same as Settings > Quotes > Update from URL
 //   @@CMD:wifi           open Settings > Wi-Fi;  then @@CMD:wifi-scan, @@CMD:wifi-rejoin
 //                        (re-test the saved network), @@CMD:wifi-back
+//   @@CMD:focus0/1/2     pick the 15 / 25 / 45 min focus on the menu
 //   @@CMD:start          press Start on the menu (focus with the chosen length)
 //   @@CMD:break          start the chosen break directly (from the menu)
 //   @@CMD:quote-next / @@CMD:quote-prev   during a break, same as tapping right / left of the quote
@@ -742,6 +750,10 @@ void pollSerialCommands() {
       if (!ssid.isEmpty()) joinWifi(ssid, settings::get(settings::WIFI_PASS));
     }
     if (buf == "@@CMD:wifi-back" && screen == Screen::Wifi) closeWifi();
+    if (buf.startsWith("@@CMD:focus") && buf.length() == 12 && screen == Screen::Menu) {  // focus0/1/2
+      int i = buf[11] - '0';
+      if (i >= 0 && i < 3) chooseFocus(i);
+    }
     if (buf == "@@CMD:start" && screen == Screen::Menu) startFocus();
     if (buf == "@@CMD:quick" && screen == Screen::Menu) { chooseFocus(0); enableQuickFocus(); }
     if (buf == "@@CMD:break" && screen == Screen::Menu) startBreak();

@@ -81,7 +81,7 @@ the app, to confirm the display driver and touch. Worth repeating on an unfamili
 - `platformio.ini`: env `cyd` (normal), and `cyd-fast`, where each "minute" lasts 1 second, for testing the flow
 - `src/config.h`: durations, pins, touch mapping, quotes path
 - `src/main.cpp`: screens (Menu, Session, Done, Settings, Speaker, Quotes, Wi-Fi, Keyboard), touch handling, state machine
-- `src/ui.cpp/.h`: all drawing (buttons, countdown, progress bar, word-wrapped quotes, generic "panel" screen used by all settings screens, busy screen)
+- `src/ui.cpp/.h`: all drawing (buttons, focus spiral blocks, break minute bar, word-wrapped quotes, generic "panel" screen used by all settings screens, busy screen)
 - `src/keyboard.cpp/.h`: on-screen keyboard (letters with a caps toggle, symbols layer; `/ . - _` on the letters layer for URLs)
 - `src/settings.cpp/.h`: NVS key/value store (`settings` namespace: `url`, `ssid`, `pass`, `qsrc`, and the
   one-shot boot flags `dl`, `wm`, `boot`)
@@ -92,7 +92,7 @@ the app, to confirm the display driver and touch. Worth repeating on an unfamili
 - Developer serial commands (let Claude test without touching the screen; ignored during a session):
   `@@CMD:update-local`, `@@CMD:update-url` (Quotes screen buttons), `@@CMD:wifi` (open Wi-Fi setup),
   `@@CMD:wifi-scan`, `@@CMD:wifi-rejoin` (re-test the saved network), `@@CMD:wifi-back`, `@@CMD:heap` (free memory),
-  `@@CMD:start` (press Start on the menu), `@@CMD:break` (start the chosen break directly from the menu),
+  `@@CMD:focus0/1/2` (pick 15/25/45 on the menu), `@@CMD:start` (press Start), `@@CMD:break` (start the chosen break directly from the menu),
   `@@CMD:quick` (the secret 30-second test focus), `@@CMD:quote-next` / `@@CMD:quote-prev` (during a break),
   `@@CMD:speaker` (open the Speaker screen), `@@CMD:vol-up` / `@@CMD:vol-down` (press + / - there, while connected).
   With `cyd-fast`, `@@CMD:start` runs the whole flow in ~35 s: focus, the 5 s done screen, break with `[quote]` logs, then the menu.
@@ -118,12 +118,26 @@ the app, to confirm the display driver and touch. Worth repeating on an unfamili
   30-second focus (the rest of the flow is normal). A normal tap on any focus button, or a reboot, turns it off.
   It isn't saved. The hold is cancelled by sliding off the button or lifting (brief touch dropouts under
   150 ms are ignored). `@@CMD:quick` turns it on over serial. For a faster whole flow, use the `cyd-fast` build.
-- Focus screen: "FOCUS" label, big gold countdown in **font 8** (75px digits, `LOAD_FONT8`), sage progress bar
-  (x10 y173 299×10, 1px #C0C0C0 outline), **Back** (ends the session) and **Pause** (white text + "Resume" while paused).
+- Focus screen (design 2026-11-29, canvas row "Focus session: block timer (approved)"): "FOCUS" label, then
+  **golden-ratio blocks (~1.618:1) that fill solid gold in a clockwise spiral**, always ending on the centre
+  block. No digits, no bar. Layouts (absolute positions from the canvas build notes, in `ui.cpp` `LAYOUTS`;
+  a block can span several tiles via `Cell.colSpan/rowSpan`):
+  - **15 min** (artboard file `FocusBlocks5.dc.html`, a historical name) → 5 columns × 4 rows of 45×28 tiles at
+    x 37/87/137/187/237, y 49/82/115/148. The 14 edge tiles fill clockwise from top-left (1 min each), then the inner
+    3×2 is **one big centre block** (145×61 at 87,82) that fills last. The **30 s test focus** uses it too
+    (2 s/block, centre "30s"). An earlier 5-block dice layout for 15 min was replaced by this design.
+  - **25 min** → 5×5, 45×28 blocks, 1 min per block.  **45 min** → 3×3, 81×50 blocks, 5 min per block.
+  - Empty blocks have a 1px #C0C0C0 outline, radius 3, black inside. Block k fills once (k+1)/n of the session has
+    passed. The centre block shows the length (font 4, or font 2 on the 5×5) in grey #808080, turning white when it
+    fills. On finish, the last block is drawn, then an 800 ms pause before the done screen. Only changed blocks are
+    redrawn. Pause freezes them. The log prints `[blocks] N of M filled`.
+  - **Back** (ends the session) and **Pause** (white text + "Resume" while paused) sit at **y 200–232** on both focus
+    and break screens, matching the canvas and the menu's Start. All block layouts end at y 193, leaving a 7px gap
+    (they touched when the buttons were at y 192). Font 8 is no longer used (removed).
 - Break screen: **no countdown**, just a **per-minute block bar** (design 2026-11-28, artboards "Break session: 5 min"
   and "Break session: 15 min"): the 299×10 bar area at (10,173) is split into one block per minute (5 blocks with
   5px gaps, 15 with 3px gaps), each with a 1px #C0C0C0 outline. A block fills sage only once its whole minute has
-  passed, so the first minute shows none filled. Filled blocks turn grey while paused. The focus bar stays smooth.
+  passed, so the first minute shows none filled. Filled blocks turn grey while paused. (The focus screen uses its own spiral blocks.)
   The log prints `[bar] N of M minute blocks filled` on each change. The quote is **auto-fitted** in a 296×140 box at (12,8), left-aligned and
   centred vertically, using the largest size that fits: font 4 (~26px, 28px lines) → FreeSans9pt (~18px, 22px) → font 2
   (~16px, 18px). Pages (with a "1/2" marker) only if even the smallest doesn't fit; current quotes all fit on one page.
@@ -139,7 +153,7 @@ the app, to confirm the display driver and touch. Worth repeating on an unfamili
   options) = unselected; taps flash white (`ui::flash`). On nested screens (Speaker, Quotes, Wi-Fi), rows are grey
   #404040 when unselected and sage #7BAF97 when selected (active quotes source, saved network, speaker being
   connected), with white text either way. Their bottom buttons are sage with dark text. Keyboard keys: all sage, white text.
-- Palette (`ui.h`): GOLD #E7B718 (titles, labels, Start, countdown, Done text), GREEN #38D875 (focus-length buttons,
+- Palette (`ui.h`): GOLD #E7B718 (titles, labels, Start, focus blocks, Done text), GREEN #38D875 (focus-length buttons,
   status lines), SAGE #7BAF97, NEUTRAL #404040, LIGHT #C0C0C0, BT_BLUE #2864E0 (menu "BT" marker only).
 - "Good Joy!" uses FreeMonoBold24pt7b and the subline FreeMono12pt7b, standing in for the canvas's Roboto Mono.
   GFX free fonts come in via `TFT_eSPI.h` (don't `#include` them again). After drawing with one, call
@@ -203,8 +217,8 @@ the app, to confirm the display driver and touch. Worth repeating on an unfamili
   plus a yellow note listing the hardware limits.
 - Round trip: the user iterates on the canvas, then brings the link back. Read `project/canvas.json` and each
   changed `project/*.dc.html` with the Artifact tool's read action, then implement in `src/ui.cpp` / `src/main.cpp`.
-- Mapping from canvas to TFT: 13px text ≈ font 2 (16px), 22px ≈ font 4 (26px), 11px ≈ font 1 (8px), 82px Roboto Mono
-  countdown → font 8 (75px digits), 49px/22px Roboto Mono → FreeMonoBold24pt / FreeMono12pt. Colours: see the palette
+- Mapping from canvas to TFT: 13px text ≈ font 2 (16px), 22px ≈ font 4 (26px), 11px ≈ font 1 (8px),
+  49px/22px Roboto Mono → FreeMonoBold24pt / FreeMono12pt. Colours: see the palette
   above (RGB565 values in `ui.cpp`). Any new font size or icon in a design means converting it for TFT_eSPI
   (a GFX free font, smooth font or bitmap).
 - Design v2 implemented 2026-11-26 from canvas version 1795715742-3da4.

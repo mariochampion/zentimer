@@ -101,7 +101,7 @@ The board restarts into the menu. **That's it.** Optional next steps, all on the
 
 ```mermaid
 flowchart LR
-    Menu["Menu<br/>pick focus 15/25/45<br/>pick break 5/15"] -->|Start| Focus["Focus<br/>big countdown + bar"]
+    Menu["Menu<br/>pick focus 15/25/45<br/>pick break 5/15"] -->|Start| Focus["Focus<br/>gold blocks fill in a spiral"]
     Focus -->|time's up, chime| Done["Good Joy!<br/>change break length<br/>starts in 5 s"]
     Done -->|after 5 s| Break["Break<br/>a new quote every minute"]
     Break -->|time's up, chime| Menu
@@ -111,7 +111,7 @@ flowchart LR
     Settings -->|Back| Menu
 ```
 
-- **Pause / Resume** during focus or a break. Pausing freezes the time, the bar and the current quote.
+- **Pause / Resume** during focus or a break. Pausing freezes the time, the blocks and the current quote.
 - Your focus and break choices are remembered across reboots.
 - The RGB LED on the back: red = focus, green = break, blue = paused, white = done.
 
@@ -156,7 +156,7 @@ is in use and how many quotes it has.
 ```mermaid
 flowchart TB
     main["main.cpp<br/>screens, touch, state machine,<br/>boot modes, dev commands"]
-    main --> ui["ui.cpp<br/>all drawing: buttons, countdown,<br/>quote auto-fit, panels"]
+    main --> ui["ui.cpp<br/>all drawing: buttons, focus spiral,<br/>quote auto-fit, panels"]
     main --> kb["keyboard.cpp<br/>on-screen keyboard"]
     main --> timer["session_timer.cpp<br/>millis() countdown, pause"]
     main --> quotes["quotes.cpp<br/>load, pick, install new files"]
