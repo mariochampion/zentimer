@@ -21,7 +21,7 @@ Pins (also in `src/config.h` and `platformio.ini`):
 - Display (HSPI): MISO 12, MOSI 13, SCLK 14, CS 15, DC 2, RST -1, backlight 21
 - Touch: CLK 25, MOSI 32, MISO 39, CS 33, IRQ 36
 - RGB LED (active LOW): R 4, G 16, B 17
-- Speaker connector ("SPEAK"): GPIO 26
+- Speaker connector ("SPEAK", 2-pin JST 1.25 mm, on-board amp): GPIO 26 = built-in DAC channel 2
 
 Some CYD versions (e.g. ones with two USB ports) use an ST7789 panel. If colours are
 inverted, the image is mirrored, or the screen stays white, change the driver flag in
@@ -101,7 +101,7 @@ the app, to confirm the display driver and touch. Worth repeating on an unfamili
 - `src/quotes.cpp/.h`: two sources, local `/break-quotes.txt` (from the computer) and online `/quotes-online.txt`
   (downloaded). New files land in `/quotes-incoming.tmp` and are only moved into place if they contain quotes.
   Converts smart quotes/dashes to ASCII; random pick without repeating the last one
-- `src/sound.cpp/.h`: chimes. Bluetooth if connected, otherwise tones on GPIO 26
+- `src/sound.cpp/.h`: chimes + volume. Bluetooth if connected, otherwise the onboard speaker via the built-in DAC (I2S) on GPIO 26
 - `src/bt_speaker.cpp/.h`: A2DP source, scan/pick/save/reconnect, synthesised bell tones
 - `break-quotes.txt` (project root): one quote per line; blank lines and `#` lines are ignored.
   `scripts/sync_data.py` copies it into `data/` before each PlatformIO run, so edit the root copy.
@@ -195,12 +195,22 @@ the app, to confirm the display driver and touch. Worth repeating on an unfamili
   free memory is ~13KB lower until the next reboot. Fine so far; switch to restart-after-download if memory gets tight.
 - Diagnosing network failures: the log shows DNS result, free heap and largest block before the GET, and the
   TLS library's own error on failure. Developer command `@@CMD:update-url` runs Update from URL over serial.
-- **Volume** (Settings > Speaker, shown only while a speaker is connected): "VOLUME" label with a % readout, then
-  sage "-" / "+" buttons either side of a slider track (sage fill, white knob) that can be tapped or dragged.
+- **Volume** (Settings > Speaker, **always shown**, 2026-12-05): "VOLUME" label with a % readout at y 146, then
+  sage "-" / "+" buttons either side of a slider track (sage fill, white knob) at y 164–196, just above
+  Back / Test / Change (y 200). It can be tapped or dragged. The device list (max 3 rows of 28px) or a hint sits
+  between the status line and the volume control. **Test** is always there; Change only when a speaker is saved.
   11 levels, 0 (muted) to 10, default 6. Saved in NVS (`vol`), on each +/- tap or when a drag is released (not
-  during the drag). Each change plays a test ding. It's software gain on the synthesised samples:
-  `gain = 0.9 × (level/10)²` (squared so steps sound even; level 6 ≈ the old fixed 0.35; max 0.9 never clips).
-  The speaker's own volume buttons still apply on top. The onboard-speaker fallback has no volume control.
+  during the drag). Each change plays a test ding. It's software gain on the synthesised samples, applied to
+  **both** outputs: `gain = 0.9 × (level/10)²` (squared so steps sound even; max 0.9 never clips).
+  A Bluetooth speaker's own volume buttons still apply on top.
+- **Onboard speaker** (2026-12-05; the user has a speaker on the SPEAK connector): the same bell chimes as Bluetooth,
+  played through the built-in 8-bit DAC on GPIO 26 by I2S0 with DMA (`sound.cpp`), at 22.05kHz. A background task
+  (core 1, priority 2) streams continuously: mid-scale silence (no pop at the start of a chime) or tones, so chimes
+  never block the UI. Only DAC channel 2 is enabled (`i2s_set_dac_mode(I2S_DAC_CHANNEL_LEFT_EN)`). **Never call
+  `i2s_set_pin(NULL)`**: it enables both channels, and channel 1 is GPIO 25, the touch controller's clock.
+  It costs ~10KB of RAM. It replaced Arduino `tone()`, which had no volume and logged `LEDC is not initialized`.
+  Chimes go to Bluetooth if a speaker is connected, otherwise to the onboard speaker.
+  The 8-bit DAC makes the lowest levels coarse (level 1 is ~1 DAC step); retune the curve if level 1–2 sound wrong.
 - Chime audio, for later: the A2DP stream is 16-bit PCM, 44.1kHz stereo. WAV (PCM) files from
   LittleFS are simple to play; MP3/AAC would need a decoder library (more RAM and CPU).
 
@@ -229,7 +239,6 @@ the app, to confirm the display driver and touch. Worth repeating on an unfamili
   Speaker artboard on 2026-11-26, matching the firmware layout; it has a "level" tweak to preview levels.)
 - microSD (user getting one): chime WAVs and quotes on the card. The SD slot shares the VSPI controller with
   touch, so one of them must move (e.g. touch to software SPI). Code must stay in internal flash.
-- Fix the onboard-speaker fallback chime: logs `ledc: LEDC is not initialized` (seen when no BT speaker is connected)
 - Visual refinements: icons, nicer (smooth) fonts, more UI elements
 - Maybe move quotes to JSON/YAML
 - Proper touch calibration (matters more now that the keyboard has small keys)

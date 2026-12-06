@@ -62,14 +62,15 @@ void drawPanel(const String& title, const String& status, uint16_t statusColor,
                const Button* rows, size_t nRows, const String& hint,
                const Button* bottom, size_t nBottom);
 
-// Volume control (Speaker screen, while connected): label + "-" [track] "+", then a hint below.
-// The track is tappable and draggable; levels are 0..maxLevel.
+// Volume control (Speaker screen, always shown, just above the bottom buttons): "VOLUME" label +
+// "-" [track] "+". The track is tappable and draggable; levels are 0..maxLevel. It sets the chime
+// volume for whichever speaker plays: Bluetooth if connected, else the onboard one.
 Button volumeMinusBtn();
 Button volumePlusBtn();
 bool volumeTrackHit(int16_t x, int16_t y);
 uint8_t volumeLevelAt(int16_t x, uint8_t maxLevel);
 void drawVolume(uint8_t level, uint8_t maxLevel);  // redraws just the control row
-void drawVolumeHint(const String& hint);
+void drawSpeakerHint(const String& hint);  // wrapped hint between the status line and the volume control
 
 // Full-screen "please wait" message for blocking work (Wi-Fi, downloads)
 void drawBusy(const String& title, const String& detail);

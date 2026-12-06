@@ -357,13 +357,15 @@ void drawPanel(const String& title, const String& status, uint16_t statusColor,
   for (size_t i = 0; i < nBottom; i++) drawButton(bottom[i]);
 }
 
-// --- Volume control: row y 60..124 on the Speaker screen ---
+// --- Volume control: area y 144..198 on the Speaker screen, just above Back/Test/Change (y 200) ---
 namespace {
-constexpr int16_t VOL_LABEL_Y = 66;
-constexpr int16_t VOL_BTN_Y = 88, VOL_BTN_H = 32, VOL_BTN_W = 44;
-constexpr int16_t VOL_TRACK_X = 66, VOL_TRACK_W = 188, VOL_TRACK_Y = 98, VOL_TRACK_H = 12;
-constexpr int16_t VOL_HIT_X0 = 56, VOL_HIT_X1 = 264, VOL_HIT_Y0 = 82, VOL_HIT_Y1 = 126;  // generous for fingers
+constexpr int16_t VOL_AREA_Y = 144, VOL_AREA_H = 54;
+constexpr int16_t VOL_LABEL_Y = 146;
+constexpr int16_t VOL_BTN_Y = 164, VOL_BTN_H = 32, VOL_BTN_W = 44;
+constexpr int16_t VOL_TRACK_X = 66, VOL_TRACK_W = 188, VOL_TRACK_Y = 174, VOL_TRACK_H = 12;
+constexpr int16_t VOL_HIT_X0 = 56, VOL_HIT_X1 = 264, VOL_HIT_Y0 = 160, VOL_HIT_Y1 = 199;  // generous for fingers
 constexpr int16_t KNOB_W = 10, KNOB_H = 28;
+constexpr int16_t SPEAKER_HINT_Y = 60, SPEAKER_HINT_H = 82;  // between the status line and the volume area
 }  // namespace
 
 Button volumeMinusBtn() { return button(8, VOL_BTN_Y, VOL_BTN_W, VOL_BTN_H, "-", SAGE, TEXT_DARK, 4); }
@@ -379,7 +381,7 @@ uint8_t volumeLevelAt(int16_t x, uint8_t maxLevel) {
 }
 
 void drawVolume(uint8_t level, uint8_t maxLevel) {
-  display.fillRect(0, 60, W, 66, TFT_BLACK);
+  display.fillRect(0, VOL_AREA_Y, W, VOL_AREA_H, TFT_BLACK);
   display.setTextDatum(TL_DATUM);
   display.setTextColor(GOLD, TFT_BLACK);
   display.drawString("VOLUME", 12, VOL_LABEL_Y, 2);
@@ -398,7 +400,7 @@ void drawVolume(uint8_t level, uint8_t maxLevel) {
   display.fillRoundRect(kx, VOL_TRACK_Y + VOL_TRACK_H / 2 - KNOB_H / 2, KNOB_W, KNOB_H, 4, TFT_WHITE);
 }
 
-void drawVolumeHint(const String& hint) { drawWrapped(hint, 12, 132, 296, 64, LIGHT); }
+void drawSpeakerHint(const String& hint) { drawWrapped(hint, 12, SPEAKER_HINT_Y, 296, SPEAKER_HINT_H, LIGHT); }
 
 void drawBusy(const String& title, const String& detail) {
   display.fillScreen(TFT_BLACK);

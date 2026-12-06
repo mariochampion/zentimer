@@ -11,7 +11,7 @@ static const uint8_t FOCUS_MINUTES[] = {15, 25, 45};
 static const uint8_t BREAK_MINUTES[] = {5, 15};
 
 // Pins
-#define PIN_SPEAKER 26  // onboard "SPEAK" connector (amp), silent if nothing plugged in
+#define PIN_SPEAKER 26  // onboard "SPEAK" connector amp input; driven by the built-in DAC (I2S0) in sound.cpp
 #define PIN_LED_R 4     // RGB LED on the back, active LOW
 #define PIN_LED_G 16
 #define PIN_LED_B 17

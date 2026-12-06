@@ -238,25 +238,35 @@ void drawSpeakerScreen() {
       break;
   }
 
+  // Layout: status, then device rows or a hint (y 58..142), then the volume control
+  // (y 144..198, always shown), then Back / Test / Change (y 200).
   String hint;
   nRows = 0;
   if (!bt::hasSaved() && (st == bt::Status::Scanning || st == bt::Status::Connecting)) {
-    // Picker: found speakers, the one being connected to is selected (sage)
-    nRows = bt::devices(rowDevices, MAX_ROWS);
-    for (size_t i = 0; i < nRows; i++) rows[i] = rowBtn(i, rowDevices[i].name, name == rowDevices[i].name);
-    if (nRows == 0) hint = "Put your speaker in pairing mode. It will show up here (scans take ~10 s).";
+    // Picker: up to 3 found speakers (28px rows, to fit above the volume control);
+    // the one being connected to is selected (sage)
+    nRows = bt::devices(rowDevices, 3);
+    for (size_t i = 0; i < nRows; i++) {
+      rows[i] = ui::button(M, int16_t(58 + i * 30), 304, 28, rowDevices[i].name,
+                           name == rowDevices[i].name ? ui::SAGE : ui::NEUTRAL, TFT_WHITE, 2);
+    }
+    if (nRows == 0) {
+      hint = "Chimes play on the board's speaker. To use a Bluetooth speaker instead, put it in pairing "
+             "mode and it will show up here (scans take ~10 s).";
+    }
   } else if (st == bt::Status::Connecting) {
-    hint = "Make sure the speaker is on and nearby. Retries every 10 s.";
+    hint = "Make sure the speaker is on and nearby. Retries every 10 s. Until then, chimes play on the board's speaker.";
+  } else if (st == bt::Status::Connected) {
+    hint = "Chimes play on this speaker. Its own volume buttons also apply.";
+  } else {
+    hint = "Chimes play on the board's speaker.";
   }
 
   if (bt::hasSaved()) setBottom({"Back", "Test", "Change"});
-  else setBottom({"Back"});
-  ui::drawPanel("SPEAKER", status, statusColor, rows, nRows, hint, bottom, nBottom);
-
-  if (st == bt::Status::Connected) {  // volume control only while there's a speaker to hear it
-    ui::drawVolume(sound::level(), sound::MAX_LEVEL);
-    ui::drawVolumeHint("Chimes play on this speaker. The speaker's own volume buttons also apply.");
-  }
+  else setBottom({"Back", "Test"});
+  ui::drawPanel("SPEAKER", status, statusColor, rows, nRows, "", bottom, nBottom);
+  if (nRows == 0) ui::drawSpeakerHint(hint);
+  ui::drawVolume(sound::level(), sound::MAX_LEVEL);  // always: it also sets the onboard speaker's volume
 }
 
 // Volume control on the Speaker screen
@@ -271,7 +281,7 @@ void stepVolume(int delta) {
 
 // Called every loop while a finger that started on the track is down; lifted -> save + ding
 void updateVolumeDrag(bool touched, int16_t x) {
-  if (screen != Screen::Speaker || bt::status() != bt::Status::Connected) {
+  if (screen != Screen::Speaker) {
     volumeDragging = false;
     return;
   }
@@ -670,16 +680,15 @@ void onTap(int16_t x, int16_t y) {
 
     case Screen::Speaker:
       if (hitBottom(x, y, 0)) return showSettings();
-      if (bt::status() == bt::Status::Connected) {
-        if (ui::hit(ui::volumeMinusBtn(), x, y)) { ui::flash(ui::volumeMinusBtn()); return stepVolume(-1); }
-        if (ui::hit(ui::volumePlusBtn(), x, y)) { ui::flash(ui::volumePlusBtn()); return stepVolume(+1); }
-        if (ui::volumeTrackHit(x, y)) {
-          volumeDragging = true;
-          return updateVolumeDrag(true, x);
-        }
+      if (hitBottom(x, y, 1)) { ui::flash(bottom[1]); return sound::test(); }  // Bluetooth or onboard
+      // Volume control: always active (Bluetooth if connected, otherwise the onboard speaker)
+      if (ui::hit(ui::volumeMinusBtn(), x, y)) { ui::flash(ui::volumeMinusBtn()); return stepVolume(-1); }
+      if (ui::hit(ui::volumePlusBtn(), x, y)) { ui::flash(ui::volumePlusBtn()); return stepVolume(+1); }
+      if (ui::volumeTrackHit(x, y)) {
+        volumeDragging = true;
+        return updateVolumeDrag(true, x);
       }
       if (bt::hasSaved()) {
-        if (hitBottom(x, y, 1)) { ui::flash(bottom[1]); return sound::test(); }
         if (hitBottom(x, y, 2)) return bt::changeSpeaker();  // restarts the board
       } else if (hitRow(x, y, i)) {
         bt::choose(rowDevices[i]);
@@ -758,7 +767,7 @@ void pollSerialCommands() {
     if (buf == "@@CMD:quick" && screen == Screen::Menu) { chooseFocus(0); enableQuickFocus(); }
     if (buf == "@@CMD:break" && screen == Screen::Menu) startBreak();
     if (buf == "@@CMD:speaker" && screen != Screen::Session) showSpeaker();
-    bool volOk = screen == Screen::Speaker && bt::status() == bt::Status::Connected;
+    bool volOk = screen == Screen::Speaker;
     if (buf == "@@CMD:vol-up" && volOk) stepVolume(+1);
     if (buf == "@@CMD:vol-down" && volOk) stepVolume(-1);
     bool inBreak = screen == Screen::Session && timer.mode() == Mode::Break;
