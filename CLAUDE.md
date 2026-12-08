@@ -15,11 +15,13 @@ another board. Keep it current as steps are added.
 | Chip | ESP32-D0WD-V3 rev 3.1, 4MB flash, Wi-Fi + Bluetooth Classic |
 | USB-serial | WCH CH340 (USB 1a86:7523), built-in macOS driver, shows as `/dev/cu.usbserial-<n>` (`-110`, `-10`… depends on the USB socket; `platformio.ini` and the bridge auto-detect it) |
 | Display | ILI9341, 320x240, works with `ILI9341_2_DRIVER` (colours/orientation confirmed correct) |
-| Touch | XPT2046 on its own SPI bus (VSPI) |
+| Touch | XPT2046, read with **bit-banged SPI** (`src/touch.cpp`) so the VSPI controller is free for the microSD card |
+| microSD | Slot on VSPI (CS 5, SCK 18, MISO 19, MOSI 23). FAT32. Tested with a 16 GB SDHC card |
 
 Pins (also in `src/config.h` and `platformio.ini`):
 - Display (HSPI): MISO 12, MOSI 13, SCLK 14, CS 15, DC 2, RST -1, backlight 21
-- Touch: CLK 25, MOSI 32, MISO 39, CS 33, IRQ 36
+- Touch: CLK 25, MOSI 32, MISO 39, CS 33, IRQ 36 (bit-banged, not a hardware SPI controller)
+- microSD (VSPI): CS 5, SCK 18, MISO 19, MOSI 23
 - RGB LED (active LOW): R 4, G 16, B 17
 - Speaker connector ("SPEAK", 2-pin JST 1.25 mm, on-board amp): GPIO 26 = built-in DAC channel 2
 
@@ -37,7 +39,7 @@ inverted, the image is mirrored, or the screen stays white, change the driver fl
 - Pinned versions, so builds are repeatable:
   - `platform = espressif32@6.9.0` (Arduino core 2.0.17)
   - `bodmer/TFT_eSPI@2.5.43`, configured entirely through `build_flags` (no editing the library's `User_Setup.h`)
-  - `XPT2046_Touchscreen` from GitHub at `v1.4`
+  - (`XPT2046_Touchscreen` v1.4 was used until 2026-12-05; its sampling maths now live in `src/touch.cpp`)
   - `ESP32-A2DP` from GitHub at **`v1.8.8`**. v1.8.9 needs Arduino core 3.x (`btStartMode` not declared) and won't build on core 2.0.17.
 - Partition table `huge_app.csv` (3MB app + ~900KB filesystem, no OTA). Bluetooth pushes the
   firmware to about 1.2MB, more than the default 1.2MB app slot allows.
@@ -94,7 +96,10 @@ the app, to confirm the display driver and touch. Worth repeating on an unfamili
   `@@CMD:wifi-scan`, `@@CMD:wifi-rejoin` (re-test the saved network), `@@CMD:wifi-back`, `@@CMD:heap` (free memory),
   `@@CMD:focus0/1/2` (pick 15/25/45 on the menu), `@@CMD:start` (press Start), `@@CMD:break` (start the chosen break directly from the menu),
   `@@CMD:quick` (the secret 30-second test focus), `@@CMD:quote-next` / `@@CMD:quote-prev` (during a break),
-  `@@CMD:speaker` (open the Speaker screen), `@@CMD:vol-up` / `@@CMD:vol-down` (press + / - there, while connected).
+  `@@CMD:speaker` (open the Speaker screen), `@@CMD:vol-up` / `@@CMD:vol-down` (press + / - there),
+  `@@CMD:sd` (re-scan the card), `@@CMD:chimes` (open the Chimes screen), `@@CMD:chime-next` / `chime-prev` /
+  `chime-yes` (use it), `@@CMD:chime-end` (play the end-of-timer chime). Tests that press chime-yes change the
+  user's saved chime: set it back afterwards.
   With `cyd-fast`, `@@CMD:start` runs the whole flow in ~35 s: focus, the 5 s done screen, break with `[quote]` logs, then the menu.
   Testing tip: ask the user not to touch the screen during a scripted run, since taps interleave with commands.
 - `src/session_timer.cpp/.h`: `millis()`-based countdown with pause/resume
@@ -164,8 +169,23 @@ the app, to confirm the display driver and touch. Worth repeating on an unfamili
   picker. This is deliberate: the library can't switch from reconnecting back to scanning without
   a restart. Tapping a found device cancels the current scan so it's found again and connects sooner.
 - Saved speaker lives in NVS (Preferences namespace `speaker`: `addr`, `name`, one-shot `picker`).
-- **Settings screen** (button top-right of the menu) → Speaker / Quotes / Wi-Fi. A small blue "BT"
-  next to it on the menu means a speaker is connected.
+- **Settings screen** (button top-right of the menu) → row 1 **Speaker | Chimes** (half width each), then
+  Quotes, then Wi-Fi. A small blue "BT" next to the Settings button on the menu means a speaker is connected.
+- **Chimes screen** (2026-12-07): "<" / ">" buttons (48×80, sage) either side of a card showing the chime's name
+  (file name without .wav, with - and _ as spaces), its length, "N of M", and a green "current chime" line.
+  **Back | Yes** at the bottom; Yes has white text when the shown chime is the current one. The list is
+  **"Built-in bell" first**, then the *playable* WAVs in `/chimes`, sorted by name. Landing on an entry with
+  </> plays it; tapping the card plays it again. **Yes** saves it (NVS `chime` = file name, "" = built-in bell)
+  as the **one chime for both the end of focus and the end of a break**, and the status line shows "Chime: <name>".
+  With no card, or no playable WAVs: "No chimes found. Load 44kHz, 16-bit, mono .wav files into the microSD
+  card's chimes folder." and only Back. If the chosen file is missing at a timer's end, the built-in bell plays.
+- **WAV playback** (`sound.cpp`): a reader task (core 1, priority 3, 4KB stack) streams the file's samples, mixed to
+  mono, into an 8KB FreeRTOS stream buffer. Whichever output is active **pulls** from it, with volume applied in
+  `pull()`. Bluetooth (via `bt::setPcmSource`, called in the A2DP callback) takes 44.1 kHz. The onboard DAC task
+  takes 22.05 kHz, so 44.1k files are averaged in pairs and 22.05k files are repeated for Bluetooth. The target
+  (Bluetooth if connected, else DAC) is fixed when playback starts. A synth chime stops any WAV. Playback never
+  blocks the UI. Verified: files stream completely in real time (gong 5.9 s, mozart 3.2 s); free heap ~139KB after
+  (no Bluetooth). The buffer and reader task are created on first use and kept.
 - **Wi-Fi is configured on the device**, not in a `secrets.h` file, so the timer can travel. The password
   is stored in NVS as plain text (readable by anyone with the board and a USB cable). Wi-Fi is only
   switched on for a scan, a join test or a download, then off again.
@@ -203,6 +223,17 @@ the app, to confirm the display driver and touch. Worth repeating on an unfamili
   during the drag). Each change plays a test ding. It's software gain on the synthesised samples, applied to
   **both** outputs: `gain = 0.9 × (level/10)²` (squared so steps sound even; max 0.9 never clips).
   A Bluetooth speaker's own volume buttons still apply on top.
+- **microSD** (2026-12-05): the slot is wired to VSPI's pins, which the touch controller used to own. Touch is
+  now **bit-banged** (`src/touch.cpp`, a straight port of XPT2046_Touchscreen v1.4's `update()`: same commands,
+  Z threshold 400, best-two-of-three averaging, rotation 1), so raw coordinates and the `TOUCH_*` calibration are
+  unchanged (confirmed on the device 2026-12-05). The library dependency was removed. `src/sdcard.cpp` mounts the card at boot
+  (`SD.begin` on VSPI at 10 MHz) and scans **`/chimes`**: it walks each WAV's RIFF chunks (skipping LIST/metadata)
+  and marks it playable if it's PCM 16-bit, mono or stereo, 44.1 or 22.05 kHz. It skips macOS `._` files.
+  `@@CMD:sd` remounts and re-lists. Card format: **FAT32** (exFAT isn't supported).
+  Recommended chime files: WAV, 16-bit PCM, mono, 44,100 Hz, 1–5 s, peaks normalized to -1 dB, silence trimmed,
+  short fade-out. The user's card has 5 (gong, mozart, two triangles, wind chimes; 3.2–6.3 s), all playable.
+  **Memory:** mounting the card costs ~28KB (free heap 189KB → 161KB at boot without Bluetooth). With Bluetooth
+  on, that leaves noticeably less than the ~95KB measured before; if memory gets tight, unmount between uses.
 - **Onboard speaker** (2026-12-05; the user has a speaker on the SPEAK connector): the same bell chimes as Bluetooth,
   played through the built-in 8-bit DAC on GPIO 26 by I2S0 with DMA (`sound.cpp`), at 22.05kHz. A background task
   (core 1, priority 2) streams continuously: mid-scale silence (no pop at the start of a chime) or tones, so chimes
@@ -237,8 +268,7 @@ the app, to confirm the display driver and touch. Worth repeating on an unfamili
 
 - Settings > Speaker: maybe a choice of chimes (WAV files). (The volume control was added to the canvas's
   Speaker artboard on 2026-11-26, matching the firmware layout; it has a "level" tweak to preview levels.)
-- microSD (user getting one): chime WAVs and quotes on the card. The SD slot shares the VSPI controller with
-  touch, so one of them must move (e.g. touch to software SPI). Code must stay in internal flash.
+- Chimes: maybe separate "focus done" / "break done" chimes later (today one chime serves both). Maybe quotes on the card too.
 - Visual refinements: icons, nicer (smooth) fonts, more UI elements
 - Maybe move quotes to JSON/YAML
 - Proper touch calibration (matters more now that the keyboard has small keys)

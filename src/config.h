@@ -16,6 +16,14 @@ static const uint8_t BREAK_MINUTES[] = {5, 15};
 #define PIN_LED_G 16
 #define PIN_LED_B 17
 
+// microSD slot (on the VSPI controller; touch is bit-banged to leave VSPI free)
+#define SD_CS   5
+#define SD_SCK  18
+#define SD_MISO 19
+#define SD_MOSI 23
+#define SD_SPI_HZ 10000000  // 10 MHz: plenty for WAV streaming, tolerant of cheap cards
+#define CHIMES_DIR "/chimes"
+
 #define XPT2046_IRQ  36
 #define XPT2046_MOSI 32
 #define XPT2046_MISO 39

@@ -70,7 +70,15 @@ Button volumePlusBtn();
 bool volumeTrackHit(int16_t x, int16_t y);
 uint8_t volumeLevelAt(int16_t x, uint8_t maxLevel);
 void drawVolume(uint8_t level, uint8_t maxLevel);  // redraws just the control row
-void drawSpeakerHint(const String& hint);  // wrapped hint between the status line and the volume control
+void drawSpeakerHint(const String& hint);
+
+// Chimes picker: "<" and ">" buttons either side of a card with the chime's name, length,
+// position ("2 of 6") and a green "current chime" line when it's the one in use.
+Button chimePrevBtn();
+Button chimeNextBtn();
+bool chimeCardHit(int16_t x, int16_t y);
+void drawChimeCard(const String& name, const String& length, size_t index, size_t count, bool current);
+void drawChimeMessage(const String& message);  // e.g. no card / no chimes  // wrapped hint between the status line and the volume control
 
 // Full-screen "please wait" message for blocking work (Wi-Fi, downloads)
 void drawBusy(const String& title, const String& detail);

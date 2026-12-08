@@ -38,4 +38,9 @@ bool playNotes(const uint16_t* freqs, const uint16_t* durs, size_t n);
 // Peak amplitude of the synthesised chimes, 0..1. Takes effect on the next samples.
 void setGain(float gain);
 
+// Sample source for WAV chimes, called from the Bluetooth audio task: fill `out` with n mono
+// 44.1 kHz samples (volume already applied) and return n, or return 0 when not playing a file.
+void setPcmSource(int32_t (*source)(int16_t* out, int32_t n));
+bool isConnected();
+
 }  // namespace bt

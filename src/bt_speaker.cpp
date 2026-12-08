@@ -69,7 +69,25 @@ void onConnectionChanged(esp_a2d_connection_state_t state, void*) {
 }
 
 // Audio callback (Bluetooth task): 44.1kHz stereo 16-bit. Bell-ish tones, else silence.
+// Optional sample source (a WAV chime streaming from the SD card); takes priority over the synth
+int32_t (*pcmSource)(int16_t* out, int32_t n) = nullptr;
+
 int32_t fillAudio(Frame* frames, int32_t len) {
+  if (pcmSource) {
+    static int16_t mono[256];
+    int32_t done = 0;
+    while (done < len) {
+      int32_t chunk = min((int32_t)256, len - done);
+      if (pcmSource(mono, chunk) <= 0) break;  // not playing a file: fall through to the synth
+      for (int32_t i = 0; i < chunk; i++) frames[done + i].channel1 = frames[done + i].channel2 = mono[i];
+      done += chunk;
+    }
+    if (done > 0) {
+      for (int32_t i = done; i < len; i++) frames[i].channel1 = frames[i].channel2 = 0;
+      return len;
+    }
+  }
+
   static uint32_t playingSeq = 0;
   static size_t note = 0;
   static uint32_t sampleInNote = 0;
@@ -204,6 +222,10 @@ bool hasSaved() { return saved; }
 String savedName() { return haveWanted ? String(wantedName) : String(); }
 
 void setGain(float g) { gain = g < 0 ? 0 : (g > 1 ? 1 : g); }
+
+void setPcmSource(int32_t (*source)(int16_t* out, int32_t n)) { pcmSource = source; }
+
+bool isConnected() { return connected; }
 
 bool playNotes(const uint16_t* freqs, const uint16_t* durs, size_t n) {
   if (!connected || n == 0) return false;

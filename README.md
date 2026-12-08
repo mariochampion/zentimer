@@ -246,7 +246,7 @@ during a break, and `@@CMD:heap` prints free memory. The full list is at `pollSe
 `src/main.cpp` and in `CLAUDE.md`.
 
 Pinned versions (don't bump casually; see `CLAUDE.md` for why):
-`espressif32@6.9.0` (Arduino core 2.0.17), `TFT_eSPI@2.5.43`, `XPT2046_Touchscreen v1.4`, `ESP32-A2DP v1.8.8`.
+`espressif32@6.9.0` (Arduino core 2.0.17), `TFT_eSPI@2.5.43`, `ESP32-A2DP v1.8.8`. (Touch is read directly by `src/touch.cpp`, ported from XPT2046_Touchscreen.)
 
 ## Notes for Claude (and other AI agents)
 
@@ -270,12 +270,12 @@ If you're an agent picking this project up:
 
 - Add a local speaker (the CYD doesn't ship with one) and fix the onboard-speaker fallback chime
 - Keep adjusting the UI (icons, smoother fonts)
-- Chime choices (WAV files), maybe from a microSD card
+- Chime choices: play the WAVs in the microSD card's `/chimes` folder (card support is in; playback is next)
 - Proper touch calibration
 
 ## Credits
 
 Break quotes in `break-quotes.txt` are by Thich Nhat Hanh, collected from Goodreads, and included here as
 samples for personal, non-commercial use. Libraries: [TFT_eSPI](https://github.com/Bodmer/TFT_eSPI),
-[XPT2046_Touchscreen](https://github.com/PaulStoffregen/XPT2046_Touchscreen),
+[XPT2046_Touchscreen](https://github.com/PaulStoffregen/XPT2046_Touchscreen) (its touch sampling is ported into `src/touch.cpp`),
 [ESP32-A2DP](https://github.com/pschatzmann/ESP32-A2DP).

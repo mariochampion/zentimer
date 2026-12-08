@@ -402,6 +402,41 @@ void drawVolume(uint8_t level, uint8_t maxLevel) {
 
 void drawSpeakerHint(const String& hint) { drawWrapped(hint, 12, SPEAKER_HINT_Y, 296, SPEAKER_HINT_H, LIGHT); }
 
+// --- Chimes picker: card area x 62..258, y 60..196, arrows either side ---
+namespace {
+constexpr int16_t CARD_X = 62, CARD_Y = 60, CARD_W = 196, CARD_H = 136;
+}
+
+Button chimePrevBtn() { return button(8, 88, 48, 80, "<", SAGE, TEXT_DARK, 4); }
+Button chimeNextBtn() { return button(264, 88, 48, 80, ">", SAGE, TEXT_DARK, 4); }
+
+bool chimeCardHit(int16_t x, int16_t y) {
+  return x >= CARD_X && x < CARD_X + CARD_W && y >= CARD_Y && y < CARD_Y + CARD_H;
+}
+
+void drawChimeCard(const String& name, const String& length, size_t index, size_t count, bool current) {
+  display.fillRect(CARD_X, CARD_Y, CARD_W, CARD_H, TFT_BLACK);
+  // Name: big if it fits on one line, otherwise wrapped smaller
+  if (display.textWidth(name, 4) <= CARD_W) {
+    display.setTextDatum(MC_DATUM);
+    display.setTextColor(TFT_WHITE, TFT_BLACK);
+    display.drawString(name, CARD_X + CARD_W / 2, CARD_Y + 34, 4);
+  } else {
+    drawWrapped(name, CARD_X, CARD_Y + 8, CARD_W, 52, TFT_WHITE);
+  }
+  display.setTextDatum(MC_DATUM);
+  display.setTextColor(LIGHT, TFT_BLACK);
+  display.drawString(length, CARD_X + CARD_W / 2, CARD_Y + 74, 2);
+  display.setTextColor(0x8410, TFT_BLACK);  // #808080
+  display.drawString(String(index + 1) + " of " + String(count), CARD_X + CARD_W / 2, CARD_Y + 96, 2);
+  if (current) {
+    display.setTextColor(GREEN, TFT_BLACK);
+    display.drawString("current chime", CARD_X + CARD_W / 2, CARD_Y + 120, 2);
+  }
+}
+
+void drawChimeMessage(const String& message) { drawWrapped(message, 12, 70, 296, 110, LIGHT); }
+
 void drawBusy(const String& title, const String& detail) {
   display.fillScreen(TFT_BLACK);
   display.setTextDatum(MC_DATUM);

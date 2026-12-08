@@ -3,7 +3,6 @@
 // Quotes during breaks, chimes over a Bluetooth speaker, quotes updatable from a URL.
 #include <Arduino.h>
 #include <SPI.h>
-#include <XPT2046_Touchscreen.h>
 
 #include <initializer_list>
 #include <vector>
@@ -14,17 +13,17 @@
 #include "net.h"
 #include "quotes.h"
 #include "session_timer.h"
+#include "sdcard.h"
 #include "settings.h"
 #include "sound.h"
+#include "touch.h"
 #include "ui.h"
 #include "usb_transfer.h"
 
 namespace {
-enum class Screen { Menu, Session, Done, Settings, Speaker, Quotes, Wifi, Keyboard };
+enum class Screen { Menu, Session, Done, Settings, Speaker, Chimes, Quotes, Wifi, Keyboard };
 enum class KbFor { QuotesUrl, WifiPassword };
 
-SPIClass touchSPI(VSPI);
-XPT2046_Touchscreen ts(XPT2046_CS, XPT2046_IRQ);
 
 SessionTimer timer;
 Screen screen = Screen::Menu;
@@ -203,11 +202,14 @@ void chooseBreak(uint8_t i, Button* btns) {
 void showSettings() {
   screen = Screen::Settings;
   setLed(false, false, false);
+  // Row 1: Speaker | Chimes (half width each); then Quotes and Wi-Fi full width.
+  // rows[] index: 0 Speaker, 1 Chimes, 2 Quotes, 3 Wi-Fi
+  int16_t half = (320 - M * 3) / 2;
   nRows = 0;
-  for (const char* label : {"Speaker", "Quotes", "Wi-Fi"}) {
-    rows[nRows] = ui::button(M, int16_t(ROWS_Y_LOW + nRows * 36), 304, 32, label, ui::SAGE, ui::TEXT_DARK, 4);
-    nRows++;
-  }
+  rows[nRows++] = ui::button(M, ROWS_Y_LOW, half, 32, "Speaker", ui::SAGE, ui::TEXT_DARK, 4);
+  rows[nRows++] = ui::button(int16_t(M * 2 + half), ROWS_Y_LOW, half, 32, "Chimes", ui::SAGE, ui::TEXT_DARK, 4);
+  rows[nRows++] = ui::button(M, int16_t(ROWS_Y_LOW + 36), 304, 32, "Quotes", ui::SAGE, ui::TEXT_DARK, 4);
+  rows[nRows++] = ui::button(M, int16_t(ROWS_Y_LOW + 72), 304, 32, "Wi-Fi", ui::SAGE, ui::TEXT_DARK, 4);
   setBottom({"Back"});
 
   String spk = bt::savedName();
@@ -308,6 +310,85 @@ void updateSpeakerScreen() {
   // Redraw on change, at most once a second (a full redraw flickers)
   bool changed = bt::status() != shownStatus || bt::devicesVersion() != shownDevicesVersion;
   if (changed && millis() - lastSpeakerRedraw > 1000) drawSpeakerScreen();
+}
+
+// ---------- Chimes ----------
+// Prev/next through "Built-in bell" + the playable WAVs in the SD card's /chimes folder.
+// Landing on one plays it; Yes makes it the chime for the end of focus and of a break.
+
+struct ChimeEntry {
+  String file;   // "" = built-in bell
+  String label;
+  String length;
+};
+std::vector<ChimeEntry> chimeList;
+size_t chimeIdx = 0;
+String chimeMsg;
+
+String chimeLabel(const String& file) {
+  String s = file;
+  if (s.endsWith(".wav") || s.endsWith(".WAV")) s.remove(s.length() - 4);
+  s.replace('_', ' ');
+  s.replace('-', ' ');
+  return s;
+}
+
+void buildChimeList() {
+  chimeList.clear();
+  if (!sdcard::mounted()) return;
+  chimeList.push_back({"", "Built-in bell", "about 1 s"});
+  for (const auto& c : sdcard::chimes()) {
+    if (!c.playable) continue;
+    char len[16];
+    snprintf(len, sizeof(len), "%.1f s", c.seconds());
+    chimeList.push_back({c.name, chimeLabel(c.name), len});
+  }
+  if (chimeList.size() == 1) chimeList.clear();  // only the bell: no chimes found on the card
+}
+
+void drawChimeItem() {
+  const ChimeEntry& e = chimeList[chimeIdx];
+  bool current = e.file == sound::chime();
+  ui::drawChimeCard(e.label, e.length, chimeIdx, chimeList.size(), current);
+  bottom[1].textColor = current ? TFT_WHITE : ui::TEXT_DARK;  // Yes: white when it's the current chime
+  ui::drawButton(bottom[1]);
+}
+
+void showChimes() {
+  screen = Screen::Chimes;
+  buildChimeList();
+  if (chimeList.empty()) {
+    setBottom({"Back"});
+    ui::drawPanel("CHIMES", "No card or no chimes", ui::LIGHT, nullptr, 0, "", bottom, nBottom);
+    ui::drawChimeMessage("No chimes found. Load 44kHz, 16-bit, mono .wav files into the microSD card's "
+                         "chimes folder.");
+    return;
+  }
+  // Start on the chime in use
+  chimeIdx = 0;
+  for (size_t i = 0; i < chimeList.size(); i++)
+    if (chimeList[i].file == sound::chime()) chimeIdx = i;
+  setBottom({"Back", "Yes"});
+  String status = chimeMsg.isEmpty() ? String("Plays when focus or a break ends") : chimeMsg;
+  ui::drawPanel("CHIMES", status, chimeMsg.isEmpty() ? ui::LIGHT : ui::GREEN, nullptr, 0, "", bottom, nBottom);
+  ui::drawButton(ui::chimePrevBtn());
+  ui::drawButton(ui::chimeNextBtn());
+  drawChimeItem();
+}
+
+void stepChime(int delta) {
+  if (chimeList.empty()) return;
+  chimeIdx = (chimeIdx + chimeList.size() + delta) % chimeList.size();
+  drawChimeItem();
+  sound::preview(chimeList[chimeIdx].file);
+}
+
+void chooseChime() {
+  if (chimeList.empty()) return;
+  const ChimeEntry& e = chimeList[chimeIdx];
+  sound::setChime(e.file);
+  chimeMsg = "Chime: " + e.label;
+  showChimes();
 }
 
 // ---------- Quotes ----------
@@ -673,8 +754,9 @@ void onTap(int16_t x, int16_t y) {
       if (hitRow(x, y, i)) {
         ui::flash(rows[i]);
         if (i == 0) return showSpeaker();
-        if (i == 1) { quotesMsg = ""; return showQuotes(); }
-        if (i == 2) return openWifi();
+        if (i == 1) return showChimes();
+        if (i == 2) { quotesMsg = ""; return showQuotes(); }
+        if (i == 3) return openWifi();
       }
       break;
 
@@ -694,6 +776,15 @@ void onTap(int16_t x, int16_t y) {
         bt::choose(rowDevices[i]);
         return drawSpeakerScreen();  // the pick shows as selected while it connects
       }
+      break;
+
+    case Screen::Chimes:
+      if (hitBottom(x, y, 0)) { chimeMsg = ""; return showSettings(); }
+      if (chimeList.empty()) break;
+      if (hitBottom(x, y, 1)) { ui::flash(bottom[1]); return chooseChime(); }
+      if (ui::hit(ui::chimePrevBtn(), x, y)) { ui::flash(ui::chimePrevBtn()); return stepChime(-1); }
+      if (ui::hit(ui::chimeNextBtn(), x, y)) { ui::flash(ui::chimeNextBtn()); return stepChime(+1); }
+      if (ui::chimeCardHit(x, y)) return sound::preview(chimeList[chimeIdx].file);  // play it again
       break;
 
     case Screen::Quotes:
@@ -741,6 +832,9 @@ void onTap(int16_t x, int16_t y) {
 //   @@CMD:break          start the chosen break directly (from the menu)
 //   @@CMD:quote-next / @@CMD:quote-prev   during a break, same as tapping right / left of the quote
 //   @@CMD:speaker        open Settings > Speaker;  @@CMD:vol-up / @@CMD:vol-down press + / - there
+//   @@CMD:sd             (re)mount the microSD card and list /chimes
+//   @@CMD:chimes         open Settings > Chimes; @@CMD:chime-next / chime-prev / chime-yes there
+//   @@CMD:chime-end      play the end-of-timer chime (the chosen one, or the bell)
 //   @@CMD:heap           print free memory
 void pollSerialCommands() {
   static String buf;
@@ -773,16 +867,22 @@ void pollSerialCommands() {
     bool inBreak = screen == Screen::Session && timer.mode() == Mode::Break;
     if (buf == "@@CMD:quote-next" && inBreak) { nextQuote(); updateBreakQuote(); }
     if (buf == "@@CMD:quote-prev" && inBreak) { prevQuote(); updateBreakQuote(); }
+    if (buf == "@@CMD:sd") sdcard::rescan();
+    if (buf == "@@CMD:chimes" && screen != Screen::Session) { chimeMsg = ""; showChimes(); }
+    if (buf == "@@CMD:chime-next" && screen == Screen::Chimes) stepChime(+1);
+    if (buf == "@@CMD:chime-prev" && screen == Screen::Chimes) stepChime(-1);
+    if (buf == "@@CMD:chime-yes" && screen == Screen::Chimes) chooseChime();
+    if (buf == "@@CMD:chime-end" && screen != Screen::Session) sound::focusDone();  // the end-of-timer chime
     if (buf == "@@CMD:heap") Serial.printf("[heap] free %u, largest block %u\n", ESP.getFreeHeap(), ESP.getMaxAllocHeap());
     buf = "";
   }
 }
 
 bool readTouch(int16_t& x, int16_t& y) {
-  if (!(ts.tirqTouched() && ts.touched())) return false;
-  TS_Point p = ts.getPoint();
-  x = constrain(map(p.x, TOUCH_X_MIN, TOUCH_X_MAX, 0, 320), 0, 319);
-  y = constrain(map(p.y, TOUCH_Y_MIN, TOUCH_Y_MAX, 0, 240), 0, 239);
+  int16_t rx, ry;
+  if (!touch::read(rx, ry)) return false;
+  x = constrain(map(rx, TOUCH_X_MIN, TOUCH_X_MAX, 0, 320), 0, 319);
+  y = constrain(map(ry, TOUCH_Y_MIN, TOUCH_Y_MAX, 0, 240), 0, 239);
   return true;
 }
 }  // namespace
@@ -796,9 +896,8 @@ void setup() {
   setLed(false, false, false);
 
   ui::begin();
-  touchSPI.begin(XPT2046_CLK, XPT2046_MISO, XPT2046_MOSI, XPT2046_CS);
-  ts.begin(touchSPI);
-  ts.setRotation(1);
+  touch::begin();     // bit-banged, so the VSPI controller is free for the SD card
+  sdcard::begin();    // mounts the microSD (if present) and lists /chimes
 
   settings::begin();
   loadChoices();
